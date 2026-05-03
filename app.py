@@ -17,13 +17,15 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
+import os
+os.environ.setdefault('MPLCONFIGDIR', os.path.join(os.getcwd(), '.matplotlib-cache'))
 import matplotlib.pyplot as plt
 import seaborn as sns
 import plotly.express as px
 import plotly.graph_objects as go
 import re
 import nltk
-import os
+import html
 import warnings
 warnings.filterwarnings('ignore')
 
@@ -68,6 +70,7 @@ from sklearn.svm import LinearSVC
 from sklearn.metrics import (accuracy_score, classification_report,
                               confusion_matrix, f1_score)
 from sklearn.preprocessing import LabelEncoder
+from sklearn.metrics.pairwise import cosine_similarity
 from wordcloud import WordCloud
 
 # ── Custom CSS ───────────────────────────────────────────────
@@ -281,6 +284,90 @@ def predict_sentiment(text, tfidf, le, model):
     pred_enc = model.predict(features)[0]
     return le.inverse_transform([pred_enc])[0], cleaned
 
+# Aspect-Based RAG helpers
+ASPECT_KEYWORDS = {
+    'Battery': ['battery', 'charge', 'charging', 'backup', 'power', 'lasts', 'drain'],
+    'Delivery': ['delivery', 'delivered', 'shipping', 'shipment', 'arrived', 'late', 'courier'],
+    'Price': ['price', 'cost', 'money', 'value', 'cheap', 'expensive', 'worth', 'affordable'],
+    'Quality': ['quality', 'material', 'build', 'durable', 'durability', 'broke', 'broken', 'fragile'],
+    'Packaging': ['packaging', 'packed', 'box', 'damaged', 'seal', 'wrap'],
+    'Performance': ['works', 'working', 'performance', 'fast', 'slow', 'speed', 'lag', 'smooth'],
+    'Support': ['support', 'service', 'customer care', 'refund', 'replacement', 'complaint'],
+    'Design': ['design', 'look', 'looks', 'style', 'color', 'finish', 'appearance']
+}
+
+def split_sentences(text):
+    parts = re.split(r'(?<=[.!?])\s+|;\s*|\n+', str(text).strip())
+    return [p.strip() for p in parts if p.strip()]
+
+def infer_aspects(sentence):
+    lowered = sentence.lower()
+    found = []
+    for aspect, keywords in ASPECT_KEYWORDS.items():
+        if any(re.search(rf'\b{re.escape(keyword)}\b', lowered) for keyword in keywords):
+            found.append(aspect)
+    return found
+
+def aspect_based_rag(text, tfidf, le, model, df_processed, top_k=3):
+    sentences = split_sentences(text)
+    rows = []
+
+    for sentence in sentences:
+        aspects = infer_aspects(sentence)
+        if not aspects:
+            continue
+        sentiment, cleaned = predict_sentiment(sentence, tfidf, le, model)
+        query_vec = tfidf.transform([cleaned])
+        dataset_vecs = tfidf.transform(df_processed['cleaned_review'].fillna(''))
+        scores = cosine_similarity(query_vec, dataset_vecs).ravel()
+        related_ids = scores.argsort()[::-1][:top_k]
+        retrieved = [
+            df_processed.iloc[i]['review']
+            for i in related_ids
+            if scores[i] > 0
+        ]
+        for aspect in aspects:
+            rows.append({
+                'Aspect': aspect,
+                'Sentiment': sentiment,
+                'Evidence': sentence,
+                'Retrieved Context': ' | '.join(retrieved[:2]) if retrieved else 'No close match found'
+            })
+
+    if not rows and str(text).strip():
+        sentiment, _ = predict_sentiment(text, tfidf, le, model)
+        rows.append({
+            'Aspect': 'Overall Product Experience',
+            'Sentiment': sentiment,
+            'Evidence': str(text).strip(),
+            'Retrieved Context': 'Aspect keywords were not detected; showing overall sentiment only.'
+        })
+
+    return pd.DataFrame(rows)
+
+def render_aspect_cards(aspect_df):
+    color_map = {'Positive': '#4caf50', 'Negative': '#f44336', 'Neutral': '#ff9800'}
+    for _, row in aspect_df.iterrows():
+        color = color_map.get(row['Sentiment'], '#8892b0')
+        st.markdown(f"""
+        <div style='background:#1a1f2e; border:1px solid #2d3748;
+                    border-left:4px solid {color}; border-radius:8px;
+                    padding:14px 16px; margin-bottom:10px;'>
+            <div style='display:flex; justify-content:space-between; gap:12px;
+                        align-items:center; flex-wrap:wrap;'>
+                <b style='color:#e8e6f0;'>{html.escape(str(row['Aspect']))}</b>
+                <span class='tag' style='color:{color}; border:1px solid {color};
+                      background:#101522;'>{html.escape(str(row['Sentiment']))}</span>
+            </div>
+            <div style='color:#cbd5e1; margin-top:8px; font-size:0.9rem;'>
+                "{html.escape(str(row['Evidence']))}"
+            </div>
+            <div style='color:#8892b0; margin-top:8px; font-size:0.78rem;'>
+                Retrieved evidence: {html.escape(str(row['Retrieved Context']))}
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
 # ── SIDEBAR ──────────────────────────────────────────────────
 with st.sidebar:
     st.markdown("""
@@ -424,6 +511,11 @@ if page == "🏠 Home & Predict":
                 f"<span class='tag tag-blue'>{t}</span>" for t in tokens[:20])
             st.markdown(f"<div style='margin-top:8px;'>{token_html}</div>",
                         unsafe_allow_html=True)
+            st.markdown("<br>", unsafe_allow_html=True)
+            st.markdown("**Aspect-Based RAG Breakdown:**")
+            aspect_df = aspect_based_rag(user_input, tfidf, le, chosen_model, df_processed)
+            render_aspect_cards(aspect_df)
+            st.dataframe(aspect_df, use_container_width=True, hide_index=True)
         elif predict_btn:
             st.warning("⚠️ Please enter a review first.")
         else:
@@ -454,10 +546,34 @@ if page == "🏠 Home & Predict":
             for line in lines:
                 sent, _ = predict_sentiment(line, tfidf, le, best_model)
                 emoji = {'Positive':'😊','Negative':'😠','Neutral':'😐'}.get(sent,'❓')
-                batch_results.append({'Review': line, 'Sentiment': f"{emoji} {sent}"})
+                aspect_df = aspect_based_rag(line, tfidf, le, best_model, df_processed)
+                aspect_summary = ', '.join(
+                    f"{r['Aspect']}: {r['Sentiment']}" for _, r in aspect_df.iterrows()
+                )
+                batch_results.append({
+                    'Review': line,
+                    'Sentiment': f"{emoji} {sent}",
+                    'Aspect Summary': aspect_summary
+                })
             st.dataframe(pd.DataFrame(batch_results), use_container_width=True)
         else:
             st.warning("Please enter at least one review.")
+
+    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown("""<div class='section-header'>
+        <h3>Industry-Readiness Enhancements</h3></div>""", unsafe_allow_html=True)
+    st.markdown("""
+    <div style='background:#1a1f2e; border:1px solid #2d3748;
+                border-radius:8px; padding:16px; color:#cbd5e1;'>
+        <b style='color:#e8c86d;'>Recommended next upgrades:</b><br><br>
+        1. Replace rating-derived labels with human-labeled review sentiment data for cleaner training.<br>
+        2. Add transformer embeddings, such as Sentence-BERT, for stronger semantic retrieval.<br>
+        3. Store review vectors in a vector database, such as FAISS or Chroma, for scalable RAG.<br>
+        4. Add model explainability with top TF-IDF features or SHAP-style local explanations.<br>
+        5. Track confidence, low-confidence fallbacks, and drift metrics for production monitoring.<br>
+        6. Package the model pipeline with versioned artifacts, tests, and a FastAPI inference endpoint.
+    </div>
+    """, unsafe_allow_html=True)
 
 # ════════════════════════════════════════════════════════════
 #  PAGE 2 : MODEL PERFORMANCE
