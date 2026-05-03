@@ -31,7 +31,7 @@ warnings.filterwarnings('ignore')
 
 # ── Page Config ──────────────────────────────────────────────
 st.set_page_config(
-    page_title="NLP Sentiment Analyzer | SRMIST",
+    page_title="Aspect-Based RAG Analyzer | SRMIST",
     page_icon="🧠",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -374,7 +374,7 @@ with st.sidebar:
     <div style='text-align:center; padding:10px 0 20px;'>
         <div style='font-size:2.5rem;'>🧠</div>
         <div style='color:#e8c86d; font-weight:700; font-size:1.1rem;'>
-            NLP Sentiment Analyzer
+            Aspect-Based RAG Analyzer
         </div>
         <div style='color:#8892b0; font-size:0.75rem; margin-top:4px;'>
             21CSE356T · SRMIST
@@ -383,12 +383,12 @@ with st.sidebar:
     """, unsafe_allow_html=True)
     st.markdown("---")
 
-    page = st.radio("📌 Navigation", [
-        "🏠 Home & Predict",
-        "📊 Model Performance",
-        "🔍 Data Explorer",
-        "🔬 NLP Pipeline Demo",
-        "📁 Upload Dataset"
+    page = st.radio("Navigation", [
+        "Aspect-Based RAG",
+        "Model Performance",
+        "Data Explorer",
+        "NLP Pipeline Demo",
+        "Upload Dataset"
     ])
 
     st.markdown("---")
@@ -401,6 +401,8 @@ with st.sidebar:
     ✅ Lemmatization (Unit 2)<br>
     ✅ TF-IDF Vectorization (Unit 3)<br>
     ✅ Text Classification (Unit 3)<br>
+    ✅ Aspect-Based RAG<br>
+    ✅ Evidence Retrieval<br>
     ✅ Naive Bayes · LR · SVM
     </div>
     """, unsafe_allow_html=True)
@@ -424,14 +426,14 @@ best_model = results[best_name]['model']
 # ════════════════════════════════════════════════════════════
 #  PAGE 1 : HOME & PREDICT
 # ════════════════════════════════════════════════════════════
-if page == "🏠 Home & Predict":
+if page == "Aspect-Based RAG":
 
     st.markdown("""
     <h1 style='color:#e8e6f0; margin-bottom:4px;'>
-        🧠 Sentiment Analysis of E-Commerce Reviews
+        Aspect-Based RAG for E-Commerce Reviews
     </h1>
     <p style='color:#8892b0; font-size:0.95rem; margin-bottom:24px;'>
-        Natural Language Processing · 21CSE356T · SRMIST · Units 1, 2, 3
+        Aspect-level sentiment, evidence extraction, and retrieved review context
     </p>
     """, unsafe_allow_html=True)
 
@@ -450,12 +452,12 @@ if page == "🏠 Home & Predict":
             <p>Naive Bayes</p></div>""", unsafe_allow_html=True)
     with c4:
         st.markdown(f"""<div class='metric-card'>
-            <h2>{len(df_processed)}</h2>
-            <p>Total Reviews</p></div>""", unsafe_allow_html=True)
+            <h2>{len(ASPECT_KEYWORDS)}</h2>
+            <p>Tracked Aspects</p></div>""", unsafe_allow_html=True)
 
     st.markdown("<br>", unsafe_allow_html=True)
     st.markdown("""<div class='section-header'>
-        <h3>🔮 Live Sentiment Predictor</h3></div>""", unsafe_allow_html=True)
+        <h3>Live Aspect-Based RAG Analyzer</h3></div>""", unsafe_allow_html=True)
 
     col_left, col_right = st.columns([1.4, 1])
 
@@ -464,13 +466,13 @@ if page == "🏠 Home & Predict":
                                     index=list(results.keys()).index(best_name))
         user_input = st.text_area(
             "Enter a product review:",
-            placeholder="Type any e-commerce review here...",
+            placeholder="Example: Battery lasts all day, delivery was late, and the price is okay.",
             height=130
         )
         examples = [
-            "This product is absolutely amazing! Best purchase ever.",
-            "Terrible quality, broke after one day. Complete waste of money.",
-            "It is okay, nothing special. Average product.",
+            "Battery lasts a full day, but delivery was late and the box was damaged.",
+            "Great quality and fast performance, but the price feels expensive.",
+            "Customer support helped quickly. The design looks nice and packaging was secure.",
         ]
         st.markdown("<p style='color:#8892b0; font-size:0.8rem;'>💡 Quick examples:</p>",
                     unsafe_allow_html=True)
@@ -484,7 +486,7 @@ if page == "🏠 Home & Predict":
         if 'example_text' in st.session_state and not user_input:
             user_input = st.session_state['example_text']
 
-        predict_btn = st.button("🔍 Analyze Sentiment", type="primary",
+        predict_btn = st.button("Analyze Aspects", type="primary",
                                 use_container_width=True)
 
     with col_right:
@@ -501,7 +503,7 @@ if page == "🏠 Home & Predict":
             <div class='{css_class}'>
                 <h2>{emoji}</h2>
                 <h2 style='color:{color}; margin:8px 0 4px;'>{sentiment}</h2>
-                <p style='color:#8892b0; font-size:0.85rem;'>Predicted by {model_choice}</p>
+                <p style='color:#8892b0; font-size:0.85rem;'>Overall sentiment by {model_choice}</p>
             </div>
             """, unsafe_allow_html=True)
             st.markdown("<br>", unsafe_allow_html=True)
@@ -512,7 +514,7 @@ if page == "🏠 Home & Predict":
             st.markdown(f"<div style='margin-top:8px;'>{token_html}</div>",
                         unsafe_allow_html=True)
             st.markdown("<br>", unsafe_allow_html=True)
-            st.markdown("**Aspect-Based RAG Breakdown:**")
+            st.markdown("**Aspect-Based RAG Output:**")
             aspect_df = aspect_based_rag(user_input, tfidf, le, chosen_model, df_processed)
             render_aspect_cards(aspect_df)
             st.dataframe(aspect_df, use_container_width=True, hide_index=True)
@@ -525,19 +527,19 @@ if page == "🏠 Home & Predict":
                 <div style='font-size:2.5rem;'>💬</div>
                 <p style='color:#8892b0; margin-top:10px;'>
                     Enter a review and click<br>
-                    <b style='color:#e8c86d;'>Analyze Sentiment</b>
+                    <b style='color:#e8c86d;'>Analyze Aspects</b>
                 </p>
             </div>
             """, unsafe_allow_html=True)
 
     st.markdown("<br>", unsafe_allow_html=True)
     st.markdown("""<div class='section-header'>
-        <h3>📋 Batch Prediction</h3></div>""", unsafe_allow_html=True)
+        <h3>Batch Aspect-Based RAG</h3></div>""", unsafe_allow_html=True)
 
     batch_input = st.text_area(
         "Enter multiple reviews (one per line):",
         height=100,
-        placeholder="Great product!\nTerrible quality.\nDecent for the price."
+        placeholder="Battery is excellent but delivery was late.\nQuality is poor and price is too high.\nGood design, okay packaging."
     )
     if st.button("▶️ Run Batch Analysis", use_container_width=True):
         lines = [l.strip() for l in batch_input.split('\n') if l.strip()]
@@ -578,7 +580,7 @@ if page == "🏠 Home & Predict":
 # ════════════════════════════════════════════════════════════
 #  PAGE 2 : MODEL PERFORMANCE
 # ════════════════════════════════════════════════════════════
-elif page == "📊 Model Performance":
+elif page == "Model Performance":
     st.markdown("<h2 style='color:#e8e6f0;'>📊 Model Performance Dashboard</h2>",
                 unsafe_allow_html=True)
 
@@ -643,7 +645,7 @@ elif page == "📊 Model Performance":
 # ════════════════════════════════════════════════════════════
 #  PAGE 3 : DATA EXPLORER
 # ════════════════════════════════════════════════════════════
-elif page == "🔍 Data Explorer":
+elif page == "Data Explorer":
     st.markdown("<h2 style='color:#e8e6f0;'>🔍 Data Explorer</h2>",
                 unsafe_allow_html=True)
 
@@ -701,7 +703,7 @@ elif page == "🔍 Data Explorer":
 # ════════════════════════════════════════════════════════════
 #  PAGE 4 : NLP PIPELINE DEMO
 # ════════════════════════════════════════════════════════════
-elif page == "🔬 NLP Pipeline Demo":
+elif page == "NLP Pipeline Demo":
     st.markdown("<h2 style='color:#e8e6f0;'>🔬 NLP Pipeline — Step by Step</h2>",
                 unsafe_allow_html=True)
 
@@ -829,7 +831,7 @@ elif page == "🔬 NLP Pipeline Demo":
 # ════════════════════════════════════════════════════════════
 #  PAGE 5 : UPLOAD DATASET
 # ════════════════════════════════════════════════════════════
-elif page == "📁 Upload Dataset":
+elif page == "Upload Dataset":
     st.markdown("<h2 style='color:#e8e6f0;'>📁 Upload Your Own Dataset</h2>",
                 unsafe_allow_html=True)
     st.markdown("""
