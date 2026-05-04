@@ -66,6 +66,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.naive_bayes import MultinomialNB
 from sklearn.linear_model import LogisticRegression
 from sklearn.svm import LinearSVC
+from sklearn.calibration import CalibratedClassifierCV
 from sklearn.metrics import (accuracy_score, classification_report,
                               confusion_matrix, f1_score)
 from sklearn.preprocessing import LabelEncoder
@@ -390,7 +391,10 @@ def train_models(data_hash, df):
     models = {
         'Naive Bayes':         MultinomialNB(alpha=0.5),
         'Logistic Regression': LogisticRegression(max_iter=1000, C=1.0, random_state=42),
-        'SVM':                 LinearSVC(C=1.0, max_iter=2000, random_state=42)
+        'SVM':                 CalibratedClassifierCV(
+                                    LinearSVC(C=1.0, max_iter=2000, random_state=42),
+                                    cv=3
+                                )
     }
     results = {}
     for name, model in models.items():
@@ -412,6 +416,30 @@ def predict_sentiment(text, tfidf, le, model):
     features = tfidf.transform([cleaned])
     pred_enc = model.predict(features)[0]
     return le.inverse_transform([pred_enc])[0], cleaned
+
+def class_probability(text, tfidf, le, model, target_label=None):
+    cleaned = preprocess_text(text)
+    features = tfidf.transform([cleaned])
+    pred_enc = model.predict(features)[0]
+    pred_label = le.inverse_transform([pred_enc])[0]
+    label = target_label or pred_label
+
+    if hasattr(model, 'predict_proba'):
+        probabilities = model.predict_proba(features)[0]
+        class_index = list(le.classes_).index(label)
+        return float(probabilities[class_index]), pred_label
+
+    # Fallback for any future non-probabilistic model:
+    # convert decision scores to a normalized softmax distribution.
+    scores = np.asarray(model.decision_function(features)).ravel()
+    if scores.size == 1:
+        probabilities = np.array([1 - 1 / (1 + np.exp(-scores[0])),
+                                  1 / (1 + np.exp(-scores[0]))])
+    else:
+        scores = scores - np.max(scores)
+        probabilities = np.exp(scores) / np.exp(scores).sum()
+    class_index = list(le.classes_).index(label)
+    return float(probabilities[class_index]), pred_label
 
 def model_explanation(cleaned, tfidf, model, le, top_n=5):
     features = tfidf.transform([cleaned])
@@ -470,11 +498,15 @@ def analyze_aspects(text, tfidf, le, model):
             if key not in seen:
                 evidence_terms.append(f"{item['term']} ({item['polarity']})")
                 seen.add(key)
-        confidence = min(0.95, 0.55 + 0.12 * abs(row['Score']) + 0.03 * len(evidence_terms))
+        aspect_context = ' '.join(row['Context'])
+        confidence, model_label = class_probability(
+            aspect_context, tfidf, le, model, target_label=row['Sentiment']
+        )
         rows.append({
             'Aspect': row['Aspect'],
             'Sentiment': row['Sentiment'],
             'Confidence': f"{confidence * 100:.0f}%",
+            'Model Label': model_label,
             'Evidence': ', '.join(evidence_terms) if evidence_terms
                         else 'ML fallback from aspect context',
             'Context': ' | '.join(row['Context'][:2])
