@@ -420,14 +420,14 @@ def predict_sentiment(text, tfidf, le, model):
 def class_probability(text, tfidf, le, model, target_label=None):
     cleaned = preprocess_text(text)
     features = tfidf.transform([cleaned])
-    pred_enc = model.predict(features)[0]
-    pred_label = le.inverse_transform([pred_enc])[0]
-    label = target_label or pred_label
 
     if hasattr(model, 'predict_proba'):
         probabilities = model.predict_proba(features)[0]
-        class_index = list(le.classes_).index(label)
-        return float(probabilities[class_index]), pred_label
+        if target_label:
+            class_index = list(le.classes_).index(target_label)
+        else:
+            class_index = int(np.argmax(probabilities))
+        return float(probabilities[class_index]), le.classes_[class_index]
 
     # Fallback for any future non-probabilistic model:
     # convert decision scores to a normalized softmax distribution.
@@ -438,8 +438,11 @@ def class_probability(text, tfidf, le, model, target_label=None):
     else:
         scores = scores - np.max(scores)
         probabilities = np.exp(scores) / np.exp(scores).sum()
-    class_index = list(le.classes_).index(label)
-    return float(probabilities[class_index]), pred_label
+    if target_label:
+        class_index = list(le.classes_).index(target_label)
+    else:
+        class_index = int(np.argmax(probabilities))
+    return float(probabilities[class_index]), le.classes_[class_index]
 
 def model_explanation(cleaned, tfidf, model, le, top_n=5):
     features = tfidf.transform([cleaned])
@@ -499,14 +502,13 @@ def analyze_aspects(text, tfidf, le, model):
                 evidence_terms.append(f"{item['term']} ({item['polarity']})")
                 seen.add(key)
         aspect_context = ' '.join(row['Context'])
-        confidence, model_label = class_probability(
-            aspect_context, tfidf, le, model, target_label=row['Sentiment']
-        )
+        confidence, model_label = class_probability(aspect_context, tfidf, le, model)
+        rule_label = row['Sentiment']
         rows.append({
             'Aspect': row['Aspect'],
-            'Sentiment': row['Sentiment'],
+            'Sentiment': model_label,
             'Confidence': f"{confidence * 100:.0f}%",
-            'Model Label': model_label,
+            'Lexicon Label': rule_label,
             'Evidence': ', '.join(evidence_terms) if evidence_terms
                         else 'ML fallback from aspect context',
             'Context': ' | '.join(row['Context'][:2])
